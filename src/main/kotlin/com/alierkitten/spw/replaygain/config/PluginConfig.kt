@@ -56,13 +56,13 @@ class PluginConfig private constructor(
         }
 
     /**
-     * User supplied FFmpeg location. May point at the executable itself or at the
-     * directory containing it; blank means "fall back to auto detection".
+     * Optional external FFmpeg executable (or its containing directory).
+     * Blank means use the FFmpeg native libraries bundled in the plugin.
      */
     val ffmpegPath: String
         get() = runCatching {
             val raw: String = helper.get(ConfigKeys.FFMPEG_PATH, "")
-            raw.trim()
+            raw.trim().trim('"', '\'')
         }.getOrDefault("")
 
     /**

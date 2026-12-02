@@ -10,35 +10,16 @@ object FfmpegChecker {
     private val validated = ConcurrentHashMap<String, String>()
 
     /**
-     * Locates a usable FFmpeg executable.
+     * Validates an explicitly configured external FFmpeg executable.
      *
-     * Resolution order: user-configured path, then `FFMPEG_PATH`, then `ffmpeg` on `PATH`.
-     * The configured value may be the executable itself or the directory containing it.
-     * Returns `null` when no candidate is usable.
+     * The configured value may be the executable itself or the directory containing
+     * it. Returns `null` when blank or unusable; callers then fall back to the
+     * FFmpeg libraries bundled in the plugin. No PATH/FFMPEG_PATH auto-detection is
+     * performed: external FFmpeg is opt-in via the config value.
      */
-    fun locate(configuredPath: String? = null): String? {
-        return candidates(configuredPath).firstOrNull { isAvailable(it) }
-    }
-
-    private fun candidates(configuredPath: String?): List<String> {
-        val result = LinkedHashSet<String>()
-        configuredPath?.let(::normalize)?.let(result::add)
-        System.getenv("FFMPEG_PATH")?.let(::normalize)?.let(result::add)
-        result += "ffmpeg"
-        return result.toList()
-    }
-
-    private fun normalize(raw: String): String? {
-        val trimmed = raw.trim().trim('"', '\'')
-        if (trimmed.isEmpty()) return null
-        val asFile = File(trimmed)
-        if (!asFile.isDirectory) return trimmed
-        val executableName = if (isWindows()) "ffmpeg.exe" else "ffmpeg"
-        return asFile.resolve(executableName).absolutePath
-    }
-
-    private fun isAvailable(candidate: String): Boolean {
-        validated[candidate]?.let { return true }
+    fun locate(configuredPath: String?): String? {
+        val candidate = normalize(configuredPath) ?: return null
+        validated[candidate]?.let { return it }
         val available = runCatching {
             val process = ProcessBuilder(candidate, "-version")
                 .redirectErrorStream(true)
@@ -51,8 +32,19 @@ object FfmpegChecker {
                 process.exitValue() == 0
             }
         }.getOrDefault(false)
-        if (available) validated[candidate] = candidate
-        return available
+        if (!available) return null
+        validated[candidate] = candidate
+        return candidate
+    }
+
+    private fun normalize(raw: String?): String? {
+        val trimmed = raw?.trim()?.trim('"', '\'')?.takeIf { it.isNotEmpty() } ?: return null
+        val asFile = File(trimmed)
+        // External FFmpeg is opt-in with an absolute path; never fall back to PATH.
+        if (!asFile.isAbsolute) return null
+        if (!asFile.isDirectory) return trimmed
+        val executableName = if (isWindows()) "ffmpeg.exe" else "ffmpeg"
+        return asFile.resolve(executableName).absolutePath
     }
 
     private fun isWindows(): Boolean =

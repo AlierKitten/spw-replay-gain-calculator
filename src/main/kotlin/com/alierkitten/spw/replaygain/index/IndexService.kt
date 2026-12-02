@@ -27,8 +27,7 @@ class IndexService(
     private val store: IndexStore,
     private val engine: ReplayGainEngine,
     private val tagWriter: TagWriter,
-    private val config: PluginConfig,
-    private val ffmpegLocator: () -> String?
+    private val config: PluginConfig
 ) {
     /** Single thread that owns the `busy` flag and serialises index runs. */
     private val controller: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
@@ -240,11 +239,8 @@ class IndexService(
     }
 
     private fun ensureReady(): Boolean {
-        if (ffmpegLocator() == null) {
-            toast(
-                "未检测到 FFmpeg，无法测量响度；请在插件设置中填写 FFmpeg 路径",
-                WorkshopApi.Ui.ToastType.Error
-            )
+        if (!engine.isAvailable()) {
+            toast("FFmpeg 不可用，无法测量响度", WorkshopApi.Ui.ToastType.Error)
             return false
         }
         if (!WorkshopApi.manager.isPermissionGranted(PluginPermission.LIBRARY_READ)) {

@@ -29,12 +29,23 @@ class MainPlugin(
         val reference = config.referenceLoudness
         println("[ReplayGain] 参考响度: $reference LUFS")
 
-        val ffmpegLocator = { FfmpegChecker.locate(config.ffmpegPath) }
-        val ffmpeg = ffmpegLocator()
-        if (ffmpeg == null) {
+        // An explicitly configured path opts into external FFmpeg. Blank means
+        // use the FFmpeg native libraries bundled in the .spmod.
+        val configuredPath = config.ffmpegPath
+        val externalExecutable = FfmpegChecker.locate(configuredPath)
+        if (configuredPath.isNotEmpty() && externalExecutable == null) {
             WorkshopApi.ui.toast(
-                "未检测到 FFmpeg，ReplayGain 测量不可用；请在插件设置中填写 FFmpeg 路径",
+                "外置 FFmpeg 路径不可用，已回退插件内置 FFmpeg",
                 WorkshopApi.Ui.ToastType.Warning
+            )
+        }
+        val engine = ReplayGainEngine(externalExecutable)
+        val mode = if (externalExecutable != null) "外置 ($externalExecutable)" else "内置"
+        println("[ReplayGain] FFmpeg 模式: $mode")
+        if (!engine.isAvailable()) {
+            WorkshopApi.ui.toast(
+                "FFmpeg 不可用（$mode），ReplayGain 测量不可用",
+                WorkshopApi.Ui.ToastType.Error
             )
         }
 
@@ -46,14 +57,13 @@ class MainPlugin(
 
         val service = IndexService(
             store = newStore,
-            engine = ReplayGainEngine(ffmpegLocator),
+            engine = engine,
             tagWriter = TagWriter(),
-            config = config,
-            ffmpegLocator = ffmpegLocator
+            config = config
         )
         indexService = service
 
-        if (config.autoIndexOnStart && ffmpeg != null) {
+        if (config.autoIndexOnStart && engine.isAvailable()) {
             service.indexAll()
         }
 
